@@ -1,4 +1,4 @@
-﻿// Cursor Smoother - core: interpolation buffer, mouse hook engine, Win32 interop.
+// Touchpad Smoother - core: interpolation buffer, touchpad-gated hook engine, Win32 interop.
 // C# 5 (builds with the csc.exe that ships with Windows / .NET Framework 4.x).
 using System;
 using System.Collections.Generic;
@@ -6,7 +6,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace CursorSmoother
+namespace TouchpadSmoother
 {
     // Pure interpolation buffer: timestamped target positions in, smooth position out.
     public sealed class Interp
@@ -15,7 +15,7 @@ namespace CursorSmoother
         readonly double[] t = new double[N], x = new double[N], y = new double[N];
         int head = -1, count = 0;
 
-        // Running estimate of the time between mouse reports (ms). ~8 for a 125 Hz mouse.
+        // Running estimate of the time between touchpad reports (ms). ~8 for a 125 Hz touchpad.
         public double IntervalMs = 8.0;
 
         public int Count { get { return count; } }
@@ -40,7 +40,7 @@ namespace CursorSmoother
                 double gap = now - t[head];
                 if (gap > 2.5 * IntervalMs)
                 {
-                    // Mouse was resting: pretend the previous position was reported one interval ago,
+                    // The touchpad was resting: pretend the previous position was reported one interval ago,
                     // so the first movement glides instead of jumping.
                     double st = now - IntervalMs;
                     if (st > t[head]) Push(st, x[head], y[head]);
@@ -75,7 +75,7 @@ namespace CursorSmoother
                     {
                         double vx = (x[head] - x[prev]) / dt, vy = (y[head] - y[prev]) / dt;
                         double e = Math.Min(tr - t[head], delay);
-                        // If the next report is overdue the mouse probably stopped: fade the prediction out.
+                        // If the next report is overdue the touchpad probably stopped: fade the prediction out.
                         double overdue = now - t[head] - IntervalMs * 1.3;
                         double fade = overdue <= 0 ? 1.0 : Math.Max(0.0, 1.0 - overdue / Math.Max(delay, 1.0));
                         ox += vx * e * fade; oy += vy * e * fade;
@@ -111,7 +111,7 @@ namespace CursorSmoother
         }
     }
 
-    // Swallows real mouse moves with a low-level hook and replays them smoothly at ~1000 Hz.
+    // Swallows touchpad-generated cursor moves with a low-level hook and replays them smoothly.
     // Two threads: the hook thread only answers the hook (it must never wait), the render thread moves the cursor.
     // Smoothed moves are injected through Windows' input queue, so they stay in order with real moves and
     // every real move can be measured exactly against the position Windows last applied.
@@ -120,15 +120,24 @@ namespace CursorSmoother
         public volatile bool Enabled = true;   // user toggle
         public volatile bool LowLag = false;   // false = smoothest, true = lower lag
         public volatile bool Paused = false;   // e.g. fullscreen app in front
+        // Only moves that happen while the precision touchpad is reporting raw HID input
+        // are swallowed and smoothed. Mouse moves pass straight through.
+        const int TouchpadWindowMs = 90;
+        volatile int lastTouchpadRawTick = Environment.TickCount - 100000;
+        public void NoteTouchpadRawInput() { lastTouchpadRawTick = Environment.TickCount; }
+        public bool TouchpadActive
+        {
+            get { return unchecked(Environment.TickCount - lastTouchpadRawTick) < TouchpadWindowMs; }
+        }
         public volatile int Swallowed = 0;     // diagnostics / tests
         public volatile int Injected = 0;      // diagnostics / tests
-        public volatile int PassedThrough = 0; // moves left to Windows (fractional movement there)
+        public volatile int PassedThrough = 0; // moves left to Windows (mouse moves, fractional movement)
         public volatile int BlockedByOthers = 0; // moves another program's hook kept for itself
-        public long AcceptedX, AcceptedY;        // sum of the mouse movement it took over (tests)
+        public long AcceptedX, AcceptedY;        // sum of the touchpad movement it took over (tests)
         public IntPtr TestTag = IntPtr.Zero;     // tests: moves without this tag are the real mouse
         public volatile int ForeignMoves = 0;
 
-        // Measured mouse report rate, for display only (hook thread, under `gate`). It doesn't change behaviour.
+        // Measured touchpad report rate, for display only (hook thread, under `gate`). It doesn't change behaviour.
         double lastMoveTime = -1;
         double rateIntervalMs = 8.0;
         public int MouseHz { get { return lastMoveTime < 0 ? 0 : (int)Math.Round(1000.0 / rateIntervalMs); } }
@@ -157,7 +166,7 @@ namespace CursorSmoother
         readonly Stopwatch sw = Stopwatch.StartNew();
 
         // All of these are guarded by `gate`.
-        int tgtX, tgtY;            // where the cursor should end up (sum of all real mouse moves)
+        int tgtX, tgtY;            // where the cursor should end up (sum of all real touchpad moves)
         int ritX, ritY;            // cursor position as Windows' input thread last applied it
         int sentX, sentY;          // last position we asked for
         int pending;               // our injected moves not yet seen by the hook
@@ -189,18 +198,18 @@ namespace CursorSmoother
             hookThread = new Thread(() => HookRun(ready));
             hookThread.IsBackground = true;
             hookThread.Priority = ThreadPriority.Highest;
-            hookThread.Name = "CursorSmoother hook";
+            hookThread.Name = "TouchpadSmoother hook";
             hookThread.Start();
             ready.WaitOne(2000);
             renderThread = new Thread(RenderRun);
             renderThread.IsBackground = true;
             renderThread.Priority = ThreadPriority.Highest;
-            renderThread.Name = "CursorSmoother render";
+            renderThread.Name = "TouchpadSmoother render";
             renderThread.Start();
             vsyncThread = new Thread(VsyncRun);
             vsyncThread.IsBackground = true;
             vsyncThread.Priority = ThreadPriority.Highest;
-            vsyncThread.Name = "CursorSmoother vblank";
+            vsyncThread.Name = "TouchpadSmoother vblank";
             vsyncThread.Start();
         }
 
@@ -328,7 +337,6 @@ namespace CursorSmoother
                             Native.POINT cur;
                             Native.GetCursorPos(out cur);
                             int dx = px - cur.X, dy = py - cur.Y;
-                            if (wParam.ToInt32() == Native.WM_MOUSEMOVE && (dx != 0 || dy != 0)) MeasureRate(Now);
                             if (TestTag != IntPtr.Zero && extra != TestTag && wParam.ToInt32() == Native.WM_MOUSEMOVE) ForeignMoves++;
                             if ((dx != 0 || dy != 0) && FractionalAt(cur))
                             {
@@ -340,7 +348,22 @@ namespace CursorSmoother
                             }
                             else if (dx != 0 || dy != 0)
                             {
-                                if (wParam.ToInt32() == Native.WM_MOUSEMOVE) { smoothDx = dx; smoothDy = dy; }
+                                if (wParam.ToInt32() == Native.WM_MOUSEMOVE)
+                                {
+                                    if (TouchpadActive)
+                                    {
+                                        MeasureRate(Now);
+                                        smoothDx = dx; smoothDy = dy;
+                                    }
+                                    else
+                                    {
+                                        // Not a touchpad move (a mouse): let Windows move the cursor natively,
+                                        // and keep the glide state aligned with where the cursor is about to be.
+                                        tgtX = ritX = sentX = px; tgtY = ritY = sentY = py;
+                                        ip.Reset(Now, px, py);
+                                        PassedThrough++;
+                                    }
+                                }
                                 else
                                 {
                                     // Click/wheel that also carries movement: Windows moves the cursor to pt. Follow it.
@@ -571,7 +594,7 @@ namespace CursorSmoother
         }
 
         // evalTime: the moment the result will be on screen; extraDelay: added so that, with evalTime in the
-        // near future, the position comes from mouse reports that have already arrived.
+        // near future, the position comes from touchpad reports that have already arrived.
         // Returns true if it couldn't place the cursor yet because the position is briefly in flux.
         bool Tick(double evalTime, double extraDelay)
         {
@@ -681,6 +704,20 @@ namespace CursorSmoother
         public const uint SPI_GETMOUSE = 0x0003, SPI_GETMOUSESPEED = 0x0070;
         [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, int[] data, uint winIni);
         [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr mon, int type, out uint dpiX, out uint dpiY);
+
+        // Raw input (used only to tell touchpad moves from mouse moves).
+        public const int WM_INPUT = 0x00FF;
+        public const uint RID_HEADER = 0x10000005, RIM_TYPEHID = 2, RIDEV_INPUTSINK = 0x00000100;
+        public const ushort HID_USAGE_PAGE_DIGITIZER = 0x0D, HID_USAGE_DIGITIZER_TOUCH_PAD = 0x05;
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWINPUTDEVICE { public ushort usUsagePage; public ushort usUsage; public uint dwFlags; public IntPtr hwndTarget; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWINPUTHEADER { public uint dwType; public uint dwSize; public IntPtr hDevice; public IntPtr wParam; }
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] pRawInputDevices, uint uiNumDevices, uint cbSize);
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern uint GetRawInputData(IntPtr hRawInput, uint uiCommand, IntPtr pData, ref uint pcbSize, uint cbSizeHeader);
+        public static readonly IntPtr HWND_MESSAGE = new IntPtr(-3);
 
         public const uint MOUSEEVENTF_MOVE = 0x0001, MOUSEEVENTF_ABSOLUTE = 0x8000, MOUSEEVENTF_VIRTUALDESK = 0x4000;
         [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }

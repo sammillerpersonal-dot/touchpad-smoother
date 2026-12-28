@@ -1,7 +1,7 @@
-﻿// Test harness: offline interpolation test, or `--live` to drive the real cursor for ~4 s.
+// Test harness: offline interpolation + touchpad gate test, or `--live` to drive the real cursor.
 // (Using lines sit inside the namespace so this file can also be appended to Core.cs and compiled as one.)
 
-namespace CursorSmoother
+namespace TouchpadSmoother
 {
     using System;
     using System.Collections.Generic;
@@ -29,12 +29,12 @@ namespace CursorSmoother
                 var rnd = new Random(1);
                 double iv = 1000.0 / hz;
                 int step = (int)Math.Round(iv); // about 1000 px/s
-                // Reports with +-25% timing jitter for 1 s, then the mouse stops.
+                // Reports with +-25% timing jitter for 1 s, then the touchpad stops.
                 var ts = new List<double>(); var xs = new List<double>();
                 double tt = 100, px = 0;
                 for (int i = 0; i < hz; i++) { tt += iv * (1 + (rnd.NextDouble() - 0.5) * 0.5); px += step; ts.Add(tt); xs.Add(px); }
                 double stopT = tt;
-                Console.WriteLine("{0} Hz mouse:", hz);
+                Console.WriteLine("{0} Hz touchpad:", hz);
 
                 foreach (bool low in new[] { false, true })
                 {
@@ -64,6 +64,15 @@ namespace CursorSmoother
                     if (low && maxOver > step * 0.8) { Console.WriteLine("  FAIL: lower-lag overshoot too big"); ok = false; }
                 }
             }
+            // Recency gate: only moves within 90 ms of a raw touchpad report are smoothed.
+            var gate = new Engine();
+            bool gateOk = !gate.TouchpadActive;
+            gate.NoteTouchpadRawInput();
+            gateOk = gateOk && gate.TouchpadActive;
+            Thread.Sleep(150);
+            gateOk = gateOk && !gate.TouchpadActive;
+            Console.WriteLine("  touchpad recency gate: {0}", gateOk ? "PASS" : "FAIL");
+            if (!gateOk) ok = false;
             Console.WriteLine(ok ? "OFFLINE: PASS" : "OFFLINE: FAIL");
             return ok ? 0 : 1;
         }
@@ -104,9 +113,18 @@ namespace CursorSmoother
                     Console.WriteLine("sampling at each real refresh of {0}", mix.szDevice);
                 else Console.WriteLine("refresh signal unavailable: sampling on a 185 Hz timer");
                 Console.WriteLine("Engine OFF, 125 Hz:");
-                Run(e, 8, 125, 4, 2);
+                Run(e, 8, 125, 4, 2, true, false);
                 e.Enabled = true; e.LowLag = false; Thread.Sleep(200);
                 Console.WriteLine("hooked={0}", e.IsHooked);
+                // Touchpad-only mode: a mouse move must be left to Windows untouched.
+                e.DisableVsync = true; Thread.Sleep(300);
+                int mouseSw0 = e.Swallowed, mousePt0 = e.PassedThrough, mouseN = 125;
+                Console.WriteLine("Engine ON, mouse move (expect pass-through):");
+                Run(e, 8.0, mouseN, 4, 2, false, false);
+                int mouseSw = e.Swallowed - mouseSw0, mousePt = e.PassedThrough - mousePt0;
+                Console.WriteLine("  swallowed {0}, passed through {1}", mouseSw, mousePt);
+                if (!LastOk || LastInvalid) ok = false;
+                if (mouseSw != 0 || mousePt < mouseN * 0.8) { Console.WriteLine("  FAIL: mouse move should pass through"); ok = false; }
                 // (report interval ms, reports, dx, dy, should smooth, allowed error px)
                 object[][] cases = {
                     new object[] { 8.0, 125, 4, 2, true, 3 },
@@ -120,9 +138,9 @@ namespace CursorSmoother
                     Console.WriteLine("--- cursor timing: {0} ---", vs ? (e.VsyncActive ? "synced to refresh (" + e.RefreshHz.ToString("0") + " Hz)" : "SYNC REQUESTED BUT NOT ACTIVE") : "1000 Hz timer");
                     if (vs && !e.VsyncActive) ok = false;
                     double iv = (double)c[0]; int n = (int)c[1], dx = (int)c[2], dy = (int)c[3]; bool smooth = (bool)c[4]; Tolerance = (int)c[5];
-                    Console.WriteLine("Engine ON, {0:0} Hz mouse (expect {1}):", 1000 / iv, smooth ? "smoothed" : "left to Windows");
+                    Console.WriteLine("Engine ON, {0:0} Hz touchpad (expect {1}):", 1000 / iv, smooth ? "smoothed" : "left to Windows");
                     int sw0 = e.Swallowed, pt0 = e.PassedThrough;
-                    var samples = Run(e, iv, n, dx, dy);
+                    var samples = Run(e, iv, n, dx, dy, true, true);
                     int sm = e.Swallowed - sw0, pass = e.PassedThrough - pt0;
                     Console.WriteLine("  smoothed {0} moves, left {1} to Windows; detected {2} Hz", sm, pass, e.MouseHz);
                     if (!LastOk && !LastInvalid) ok = false;
@@ -150,10 +168,12 @@ namespace CursorSmoother
             }
         }
 
-        // Inject n moves of (dx, dy) px, one every `iv` ms, on the main screen, and sample the cursor at 185 Hz.
+        // Inject n moves of (dx, dy) px, one every `iv` ms, on the main screen, and sample the cursor at each refresh.
+        // touchpad=true marks each move as a touchpad move (as if raw reports were arriving); expectSmooth
+        // selects whether the result should be smoothed or left to Windows natively.
         static bool LastOk, LastInvalid; static int Tolerance = 3; static uint vbAdapter, vbSource;
         static readonly IntPtr TestTag = new IntPtr(0x7E570001);
-        static List<double> Run(Engine e, double iv, int n, int dx, int dy)
+        static List<double> Run(Engine e, double iv, int n, int dx, int dy, bool touchpad, bool expectSmooth)
         {
             const int sx = 300, sy = 400;
             e.TestTag = TestTag;
@@ -172,6 +192,7 @@ namespace CursorSmoother
                 {
                     next += iv;
                     while (stopwatch.Elapsed.TotalMilliseconds < next) { if (next - stopwatch.Elapsed.TotalMilliseconds > 1.5) Thread.Sleep(1); }
+                    if (touchpad) e.NoteTouchpadRawInput();
                     SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
                 }
             });
@@ -204,7 +225,7 @@ namespace CursorSmoother
             Report("cursor", samples);
             int mx = end.X - sx, my = end.Y - sy, ex = n * dx, ey = n * dy;
             LastInvalid = e.ForeignMoves != foreign0;
-            if (e.Enabled && !LastInvalid)
+            if (e.Enabled && expectSmooth && !LastInvalid)
             {
                 // Smoothing must land exactly where the movement it took over adds up to...
                 long ax = e.AcceptedX - ax0, ay = e.AcceptedY - ay0;

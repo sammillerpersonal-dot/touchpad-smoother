@@ -1,92 +1,111 @@
-﻿# Cursor Smoother
+# Touchpad Smoother
 
-Makes a low polling rate mouse look smooth on a high refresh rate monitor, on Windows.
+Smoother cursor motion for Windows Precision Touchpads on high-refresh displays.
 
-Many wireless mice report their position only about 125 times a second (once every 8 ms). That includes the Logitech MX Master series, over both Bolt and Bluetooth. On a 144â€“240 Hz monitor, some frames get no new cursor position, and motion looks choppy. Cursor Smoother catches each mouse report and moves the cursor there in small steps about 1000 times a second, so every frame shows fresh movement.
+Many built-in touchpads report their position about 125 times a second (once every 8 ms). On a 120–240 Hz display, some frames get no new cursor position, so the cursor can look choppy or floaty even when the touchpad is working normally. Touchpad Smoother takes over those touchpad moves and glides the cursor between reports, so every refresh shows fresh movement.
 
-- **Smoothest:** adds about 9 ms of lag, and motion is fully even.
-- **Lower lag:** adds about 4 ms, predicts a little ahead, and can overshoot a few pixels when you stop suddenly.
+**中文说明：** [README.zh-CN.md](README.zh-CN.md)
 
-There's no driver to install. It's a small tray app, and exiting it puts everything back to normal.
+- **Touchpad only.** Mouse movement is passed through to Windows; this app does not smooth or delay your mouse. (See [Known limits](#known-limits) for the 90 ms overlap case.)
+- **Smoothest** adds about 10 ms of lag and gives fully even motion. **Lower lag** adds about 5 ms, predicts a little ahead, and can overshoot a few pixels when you stop suddenly.
+- **Sync to screen refresh** (on by default) places the cursor for each screen refresh and adds about 1.5 ms.
+- No driver, no administrator rights, no network access. Exit from the tray and Windows is back to normal.
 
-**Tested on a Logitech MX Master 4** with a 185 Hz monitor, running alongside Logi Options+ (gestures and button shortcuts keep working).
+Tested on the built-in Precision Touchpad of a Lenovo Legion laptop (ELAN touchpad) with a 240 Hz display.
 
 ## Requirements
-- Windows 10 or 11. Everything else is built in: .NET Framework 4.x, PowerShell 5.1 and the C# compiler that ships with Windows.
-- For smoothing to kick in: **"Enhance pointer precision" off** and **pointer speed at the middle notch** (Settings > Bluetooth & devices > Mouse). With other settings Windows moves the cursor in fractions of a pixel, so Cursor Smoother steps aside rather than make movement worse.
+
+- Windows 10 or 11. .NET Framework 4.x, PowerShell 5.1 and the C# compiler that ships with Windows are already present.
+- A Windows Precision Touchpad. The app listens for HID digitizer touch-pad reports (usage page `0x0D`, usage `0x05`). Older touchpads that use vendor-specific drivers may not expose these reports and will not be smoothed.
+- For smoothing to run: **"Enhance pointer precision" off** and **pointer speed at the middle notch** (Settings > Bluetooth & devices > Mouse). With other settings Windows moves the cursor in fractions of a pixel, so Touchpad Smoother steps aside rather than fight it. The touchpad's own speed and acceleration settings are separate and are not changed.
+- The app smooths only on monitors with the same display scaling as your main monitor. On a monitor with a different scale, movement is left to Windows.
 
 ## Download
-Get the latest version from the **[Releases page](https://github.com/7amoody1985/cursor-smoother/releases/latest)**. It has two options.
 
-**Option A: `CursorSmoother.exe` (easiest)**
+Get the latest version from the **[Releases page](https://github.com/sammillerpersonal-dot/touchpad-smoother/releases/latest)**. It has two options.
+
+**Option A: `TouchpadSmoother.exe` (easiest)**
+
 - Download it and double-click. A tray icon appears.
 - The .exe isn't code-signed, so Windows SmartScreen will warn you. Click "More info", then "Run anyway".
-- If **Smart App Control** is on, Windows blocks unsigned .exe files outright. Use option B instead.
+- If **Smart App Control** is on, Windows may block unsigned .exe files outright. Use option B instead.
 
 **Option B: script version (works with Smart App Control)**
-1. Download `cursor-smoother-<version>.zip` from the release, or clone this repo, and extract it.
+
+1. Download `touchpad-smoother-<version>.zip` from the release, or clone this repo, and extract it.
 2. Unblock the files, or PowerShell will refuse to run the script. In PowerShell, inside the folder:
    ```powershell
    Get-ChildItem -Recurse | Unblock-File
    ```
-3. Double-click **`Start Cursor Smoother.cmd`**. A tray icon appears after about a second.
+3. Double-click **`Start Touchpad Smoother.cmd`**. A tray icon appears after about a second.
 
-   This launcher compiles the C# source in memory each time it starts, so there's no .exe to block. It's the version that was tested on the MX Master 4.
+   This launcher compiles the C# source in memory each time it starts, so there's no .exe to block.
 
-To build the .exe yourself, run `build.cmd`. It produces `out\CursorSmoother.exe`.
-
-## Polling rates
-- **About 60â€“250 Hz** (most wireless office mice, Bluetooth, 125 Hz MX Master, 250 Hz mice): smoothed. It measures the time between reports as you go and adapts. Tested with simulated 90, 125 and 250 Hz input, and on a real 125 Hz MX Master 4.
-- **500 Hz and up** (gaming mice): these already update at least once per frame on a 240 Hz-or-slower screen, so smoothing isn't needed and only adds a little lag. The tray tooltip shows the detected rate and says "not needed". Turn Cursor Smoother off for those mice.
+To build the .exe yourself, run `build.cmd`. It produces `out\TouchpadSmoother.exe`.
 
 ## Use it
-- A tray icon shows the state: green means on, grey means off, orange means paused because a fullscreen app is in front. Hover over it to see the detected mouse rate.
-- Right-click the icon for options: Smoothest or Lower lag, and Sync to screen refresh. Double-click it, or press **Ctrl+Alt+Shift+M**, to turn smoothing on or off. If another app already uses that hotkey, the menu and the startup message say so.
+
+- The tray icon shows the state: green means on, grey means off, orange means paused because a fullscreen app is in front. Hover over it to see the state and the estimated touchpad report rate (for display only).
+- Right-click the icon for options: Smoothest or Lower lag, Sync to screen refresh, Start with Windows, and Exit. Double-click it, or press **Ctrl+Alt+Shift+M**, to turn smoothing on or off. If another app already uses that hotkey, the menu and the startup message say so.
 - **Pause in fullscreen apps** is on by default, so games are left alone. If the icon turns orange on a normal window (a maximized window can count as fullscreen, for example with an auto-hide taskbar), untick that option.
 - **Start with Windows** adds a startup entry that points at the folder you ran it from. If you move the folder, turn it off and on again.
-- Settings are stored in `HKCU\Software\CursorSmoother`.
-
-## Multiple monitors
-It smooths only on monitors with the same display scaling as your main monitor. On a monitor scaled differently (for example 125% next to a 100% main screen), Windows moves the cursor in fractions of a pixel, so the cursor is left to Windows there.
+- Settings are stored in `HKCU\Software\TouchpadSmoother`.
+- If Windows rejects the touchpad Raw Input registration, a tray balloon warns you and a short diagnostic is written to `%LOCALAPPDATA%\TouchpadSmoother\diag.log`.
 
 ## How it works
-- A low-level mouse hook (`WH_MOUSE_LL`) catches each real mouse move and blocks it from moving the cursor. It adds the move to a target position.
-- A render thread places the cursor along the path between recent reports, about 1 report interval behind (half in Lower lag mode). It sends those steps through Windows' own input queue (`SendInput`, absolute), so they stay in order with real mouse input and no movement is lost.
-- **Sync to screen refresh** (on by default): it waits for each refresh of the monitor the cursor is on (`D3DKMTWaitForVerticalBlankEvent`) and places the cursor about 2 ms before the next one, at the exact spot for the moment that frame is shown. Every frame then moves by the right amount for its time, so motion is as even as whole pixels allow. It adapts to any refresh rate. If refresh signals stop (remote desktop, some drivers), it falls back to a 1000 Hz timer by itself. Costs about 1.5 ms of extra lag; untick it in the menu to compare.
-- The report interval is measured as you go, so it adapts to the mouse.
+
+- A low-level mouse hook (`WH_MOUSE_LL`) catches cursor moves. A hidden Raw Input window listens for Precision Touchpad HID reports (digitizer page `0x0D`, touch pad usage `0x05`). A move is taken over only if a touchpad report arrived within the last 90 ms; otherwise it is passed through to Windows unchanged.
+- Taken-over moves are added to a target position. A render thread places the cursor along the path between recent reports, about one report interval behind (half in Lower lag mode). It sends those steps through Windows' own input queue (`SendInput`, absolute), so they stay in order with real input.
+- **Sync to screen refresh** (on by default): it waits for each refresh of the monitor the cursor is on (`D3DKMTWaitForVerticalBlankEvent`) and places the cursor about 2 ms before the next refresh. Every frame then moves by the right amount for its time. It adapts to any refresh rate. If refresh signals stop (remote desktop, some drivers), it falls back to a 1000 Hz timer by itself. Costs about 1.5 ms of extra lag; untick it in the menu to compare.
+- The report interval is measured as you go, so it adapts to the touchpad. The touchpad's own acceleration is applied by Windows before the app sees cursor positions, so smoothing happens on top of it.
+- It does not raise the hardware report rate; it interpolates between reports.
 
 ## Tests
+
 `src/Tests.cs` has two tests:
-- **Offline:** checks the smoothing math with simulated 90, 125 and 250 Hz input.
-- **`--live`:** drives the real cursor on the main screen with simulated 125 and 250 Hz input and a fast 2000 px/s flick, with and without refresh sync, sampling the cursor at each real refresh. Keep your hands off the mouse and close any other running copy first; if the real mouse moves, the run is marked INVALID.
+
+- **Offline:** checks the smoothing math with simulated 90, 125 and 250 Hz touchpad reports, and checks the 90 ms touchpad recency gate.
+- **`--live`:** drives the real cursor on the main screen with simulated touchpad moves, and checks that mouse moves are passed through untouched. Keep your hands off the mouse and close any other running copy first; if the real mouse moves, the run is marked INVALID. This test is sensitive to display scaling and is a developer diagnostic, not a stable automated gate.
 
 ```powershell
 powershell -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\run-tests.ps1
 powershell -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\run-tests.ps1 -Mode --live
 ```
 
-Sample results on a 180 Hz monitor, sampling the cursor at every real refresh (step unevenness: 0 = perfectly even; whole pixels alone give about 0.15 at 500 px/s):
+Latest offline result: **PASS**. Simulated 125 Hz touchpad input, sampled at 185 fps:
 
-| Mode | 125 Hz mouse, 560 px/s | Fast flick, 2000 px/s | Distance |
-|---|---|---|---|
-| Off | 46 of 153 frames didn't move, 0.66 | | exact |
-| Smoothing, 1000 Hz timer | 0 frames still, 0.20 | 0.13 | up to ~2% over |
-| Smoothing, synced to refresh | 0 frames still, 0.15 | 0.05-0.12 | exact |
+| 125 Hz input | Frames with no movement | Step unevenness (CV) |
+|---|---:|---:|
+| Raw | 52 of 159 | 0.70 |
+| Smoothest | 0 of 159 | 0.16 |
+| Lower lag | 0 of 159 | 0.20 |
+
+The 90 Hz and 250 Hz cases pass too, as does the touchpad recency gate.
 
 ## Known limits
+
+- **Software smoothing, not a polling-rate boost.** It adds about 5–10 ms of lag (plus about 1.5 ms with refresh sync). Lower lag can overshoot a few pixels when you stop suddenly. Buffered movement drains over a few milliseconds after your finger stops.
+- **Precision Touchpads only.** A touchpad that does not expose the standard HID touch-pad reports is not detected and will not be smoothed.
+- **90 ms overlap:** a mouse move that arrives within about 90 ms of the last touchpad report can be treated as a touchpad move and smoothed. The reverse is not true. If you switch between touchpad and mouse rapidly, expect a tiny transition window.
+- **Whole-pixel pointer settings required.** With pointer acceleration on or pointer speed away from the middle notch, or on a monitor scaled differently from the main one, the app steps aside. See [Requirements](#requirements).
+- Only cursor movement is changed. Clicks, two-finger scrolling and Precision Touchpad gestures are handled by Windows as usual.
 - Windows running as administrator: if Windows blocks the smoothed moves over such a window, the app falls back to placing the cursor directly. Not well tested.
-- With Sync to screen refresh off, the cursor can travel up to about 1-2% further than the mouse moved. When a real move arrives while one of its own moves is still being applied, Windows' position is ambiguous and the move can be counted 1-3 px too large. Synced mode sends far fewer moves, so this rarely happens (the tests land exactly).
-- High polling rate mice (500 Hz and up) aren't switched off automatically. Turn the app off for them (see [Polling rates](#polling-rates)).
-- Games that read raw mouse input aren't affected by the smoothing. Games that use the Windows cursor are, which is why it pauses in fullscreen apps by default.
+- With Sync to screen refresh off, the cursor can travel up to about 1–2% further than the touchpad moved. Synced mode sends far fewer moves, so this rarely happens.
+- Games that read raw mouse input are unaffected by the smoothing. Games that use the Windows cursor are affected, which is why it pauses in fullscreen apps by default.
 
 ## Files
-- `src/Core.cs` has the smoothing math and the mouse engine.
-- `src/App.cs` has the tray app.
+
+- `src/Core.cs` has the smoothing math, touchpad gating and the hook engine.
+- `src/App.cs` has the tray app and the Raw Input touchpad listener.
 - `src/Tests.cs` has the tests.
-- `CursorSmoother.ps1` and `Start Cursor Smoother.cmd` are the launcher.
+- `TouchpadSmoother.ps1` and `Start Touchpad Smoother.cmd` are the launcher.
 - `build.cmd` builds the optional .exe.
 - `run-tests.ps1` runs the tests.
 
-## License
-MIT. See [LICENSE](LICENSE).
+## Credits and license
 
+Touchpad Smoother is built on [Cursor Smoother](https://github.com/7amoody1985/cursor-smoother) by 7amoody1985, used under the MIT License. The low-level hook interpolation engine, screen-refresh synchronization and the original test harness come from that project.
+
+This project adds Precision Touchpad detection and gating, removes the all-device mode, and adds the touchpad-first UI, tests, documentation and packaging.
+
+MIT. See [LICENSE](LICENSE).
