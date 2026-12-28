@@ -108,4 +108,6 @@ Touchpad Smoother is built on [Cursor Smoother](https://github.com/7amoody1985/c
 
 This project adds Precision Touchpad detection and gating, removes the all-device mode, and adds the touchpad-first UI, tests, documentation and packaging.
 
+Thanks also to [Touchpad Booster](https://github.com/SunGoat1001/touchpad-booster) by SunGoat1001 for publicly demonstrating a Raw Input approach to telling Precision Touchpad input apart from mouse input. Touchpad Smoother's touchpad listener is its own implementation for the Cursor Smoother engine and includes no code from Touchpad Booster.
+
 MIT. See [LICENSE](LICENSE).

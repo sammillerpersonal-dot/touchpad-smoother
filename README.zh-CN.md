@@ -108,4 +108,6 @@ Touchpad Smoother 基于 [Cursor Smoother](https://github.com/7amoody1985/cursor
 
 本项目新增了精密触摸板识别与判定，移除了“所有设备”模式，并加入了以触摸板为中心的界面、测试、文档和打包。
 
+另外感谢 [Touchpad Booster](https://github.com/SunGoat1001/touchpad-booster)（作者 SunGoat1001）公开演示了通过 Raw Input 区分精密触摸板输入和鼠标输入的思路。Touchpad Smoother 的触摸板监听器是为本项目单独实现的，没有包含 Touchpad Booster 的代码。
+
 MIT，详见 [LICENSE](LICENSE)。
